@@ -130,21 +130,37 @@ class GeneralLedgerResourceTest extends TestCase
             ->assertHasNoFormErrors();
     }
 
-    public function test_account_select_shows_the_code_with_the_name_as_tooltip_and_searches_both(): void
+    public function test_account_is_picked_in_a_popup_and_the_row_shows_only_its_code(): void
     {
         $company = $this->signIn();
-        $cash = Account::factory()->create(['company_id' => $company->id, 'code' => '99910', 'name' => 'Zebra fund <b>']);
-        Account::factory()->create(['company_id' => $company->id, 'code' => '99920', 'name' => 'Other thing']);
+        $cash = Account::factory()->create(['company_id' => $company->id, 'code' => '99910', 'name' => 'Zebra fund']);
 
         $component = Livewire::test(CreateGeneralLedger::class);
-        $field = collect($component->instance()->getSchema('form')->getFlatComponents(withHidden: true))
-            ->first(fn ($component, string $key): bool => str_ends_with($key, '.debit_account_id'));
+        $key = array_key_first($component->get('data.rows'));
 
-        $this->assertSame(
-            [$cash->id => '<span title="Zebra fund &lt;b&gt;">99910</span>'],
-            $field->getSearchResults('zebra'),
-        );
-        $this->assertSame([$cash->id], array_keys($field->getSearchResults('9991')));
+        $component
+            ->callAction(
+                TestAction::make('pickDebitAccountId')->schemaComponent("rows.{$key}.debit_account_id_code"),
+                ['account_id' => $cash->id],
+            )
+            ->assertHasNoFormErrors()
+            ->assertSet("data.rows.{$key}.debit_account_id", $cash->id)
+            ->assertSet("data.rows.{$key}.debit_account_id_code", '99910');
+    }
+
+    public function test_picked_account_shows_its_code_when_an_entry_is_opened(): void
+    {
+        $company = $this->signIn();
+        $cash = Account::factory()->create(['company_id' => $company->id, 'code' => '99910']);
+        $revenue = Account::factory()->create(['company_id' => $company->id, 'code' => '99920']);
+        $entry = GeneralLedger::factory()->create(['company_id' => $company->id]);
+        $entry->replacePairRows([['debit_account_id' => $cash->id, 'credit_account_id' => $revenue->id, 'amount' => '10.00']]);
+
+        $component = Livewire::test(EditGeneralLedger::class, ['record' => $entry->getKey()]);
+        $row = array_values($component->get('data.rows'))[0];
+
+        $this->assertSame('99910', $row['debit_account_id_code']);
+        $this->assertSame('99920', $row['credit_account_id_code']);
     }
 
     public function test_debit_and_credit_account_must_differ(): void

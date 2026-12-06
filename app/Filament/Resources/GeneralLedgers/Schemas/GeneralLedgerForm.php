@@ -24,18 +24,24 @@ use App\Models\Dimension;
 use App\Models\DimensionValue;
 use App\Models\GeneralLedger;
 use Carbon\Carbon;
+use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\Rules\Unique;
 
@@ -52,7 +58,6 @@ class GeneralLedgerForm
         return $schema
             ->components([
                 Callout::make(__('app.general_ledger.draft_notice'))
-                    ->description(__('app.general_ledger.draft_notice_description'))
                     ->warning()
                     ->visible(fn (?GeneralLedger $record): bool => ! $record?->isPosted())
                     ->columnSpanFull(),
@@ -130,9 +135,8 @@ class GeneralLedgerForm
                         ...$dimensions->map(fn (Dimension $dimension): Repeater\TableColumn => Repeater\TableColumn::make($dimension->name))->all(),
                     ])
                     ->schema([
-                        self::accountSelect('debit_account_id', __('app.general_ledger.debit_account')),
-                        self::accountSelect('credit_account_id', __('app.general_ledger.credit_account'))
-                            ->different('debit_account_id'),
+                        self::accountPicker('debit_account_id', __('app.general_ledger.debit_account')),
+                        self::accountPicker('credit_account_id', __('app.general_ledger.credit_account'), differentFrom: 'debit_account_id'),
                         TextInput::make('description')
                             ->label(__('app.general_ledger.line_description'))
                             ->maxLength(255),
@@ -160,11 +164,12 @@ class GeneralLedgerForm
     }
 
     /**
-     * Select of the company's active accounts that can be posted to.
+     * Read-only text box with the chosen account's code and a button that opens a popup to pick the account.
      *
-     * Only the account code is shown; the name appears as a tooltip to save room in the lines table.
+     * The popup holds a searchable list showing the code with the name; the row only keeps the id (in a hidden
+     * field named `$name`) and shows the code, which keeps the lines table narrow.
      */
-    private static function accountSelect(string $name, string $label): Select
+    private static function accountPicker(string $name, string $label, ?string $differentFrom = null): Group
     {
         $postableAccounts = fn (): Builder => Account::query()
             ->whereBelongsTo(Filament::getTenant())
@@ -172,25 +177,61 @@ class GeneralLedgerForm
             ->where('is_active', true)
             ->orderBy('code');
 
-        $codeWithNameTooltip = fn (Account $account): string => '<span title="'.e($account->name).'">'.e($account->code).'</span>';
+        $accountOptions = fn (?string $search = null): array => $postableAccounts()
+            ->when(filled($search), fn (Builder $query): Builder => $query->where(fn (Builder $query): Builder => $query
+                ->whereLike('code', $search.'%')
+                ->orWhereLike('name', '%'.$search.'%')))
+            ->limit(100)
+            ->get()
+            ->mapWithKeys(fn (Account $account): array => [$account->getKey() => $account->code.' – '.$account->name])
+            ->all();
 
-        return Select::make($name)
-            ->label($label)
-            ->allowHtml()
-            ->options(fn (): array => $postableAccounts()
-                ->get()
-                ->mapWithKeys(fn (Account $account): array => [$account->getKey() => $codeWithNameTooltip($account)])
-                ->all())
-            ->getSearchResultsUsing(fn (string $search): array => $postableAccounts()
-                ->where(fn (Builder $query): Builder => $query
-                    ->whereLike('code', $search.'%')
-                    ->orWhereLike('name', '%'.$search.'%'))
-                ->limit(50)
-                ->get()
-                ->mapWithKeys(fn (Account $account): array => [$account->getKey() => $codeWithNameTooltip($account)])
-                ->all())
-            ->searchable()
-            ->required();
+        $hidden = Hidden::make($name)->required();
+
+        if ($differentFrom !== null) {
+            $hidden->different($differentFrom);
+        }
+
+        return Group::make([
+            $hidden,
+            TextInput::make($name.'_code')
+                ->label($label)
+                ->readOnly()
+                ->placeholder('—')
+                ->required(fn (Get $get): bool => blank($get($name)))
+                ->afterStateHydrated(fn (TextInput $component, Get $get) => $component->state(
+                    filled($get($name)) ? $postableAccounts()->whereKey($get($name))->value('code') : null,
+                ))
+                ->suffixAction(
+                    Action::make('pick'.str($name)->studly())
+                        ->icon(Heroicon::OutlinedMagnifyingGlass)
+                        ->tooltip(__('app.general_ledger.pick_account'))
+                        ->modalHeading($label)
+                        ->modalWidth(Width::Large)
+                        ->modalSubmitActionLabel(__('app.general_ledger.pick'))
+                        ->fillForm(fn (Get $get): array => ['account_id' => $get($name)])
+                        ->schema([
+                            TextInput::make('search')
+                                ->hiddenLabel()
+                                ->placeholder(__('app.general_ledger.search_accounts'))
+                                ->prefixIcon(Heroicon::OutlinedMagnifyingGlass)
+                                ->autofocus()
+                                ->live(debounce: 300)
+                                ->dehydrated(false),
+                            Radio::make('account_id')
+                                ->hiddenLabel()
+                                ->options(fn (Get $get): array => $accountOptions($get('search')))
+                                ->columns(1)
+                                ->gridDirection('row')
+                                ->extraAttributes(['style' => 'max-height:20rem;overflow-x:hidden;overflow-y:auto;padding-inline-end:.5rem'])
+                                ->required(),
+                        ])
+                        ->action(function (array $data, Set $set) use ($name, $postableAccounts): void {
+                            $set($name, $data['account_id']);
+                            $set($name.'_code', $postableAccounts()->whereKey($data['account_id'])->value('code'));
+                        }),
+                ),
+        ]);
     }
 
     private static function isForeignCurrency(mixed $currencyId): bool

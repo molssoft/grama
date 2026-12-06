@@ -124,6 +124,9 @@ return [
         'reference' => 'Reference',
         'currency' => 'Currency',
         'exchange_rate' => 'Exchange rate',
+        'pick_account' => 'Pick account',
+        'search_accounts' => 'Search by code or name',
+        'pick' => 'Select',
         'base_amount' => 'Amount (:currency)',
         'description' => 'Description',
         'lines' => 'Lines',
@@ -141,7 +144,6 @@ return [
         'cannot_post' => 'The entry cannot be posted: it needs lines and must balance.',
         'post_confirmation' => 'A posted entry is final and can no longer be edited or deleted.',
         'draft_notice' => 'This entry is a draft',
-        'draft_notice_description' => 'It is not posted yet and can still be edited. Use Post to make it final.',
         'posted_notice' => 'This entry is posted',
         'posted_notice_description' => 'Posted on :date by :user. It can no longer be edited or deleted.',
         'statuses' => [

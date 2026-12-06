@@ -124,6 +124,9 @@ return [
         'reference' => 'Atsauce',
         'currency' => 'Valūta',
         'exchange_rate' => 'Valūtas kurss',
+        'pick_account' => 'Izvēlēties kontu',
+        'search_accounts' => 'Meklēt pēc koda vai nosaukuma',
+        'pick' => 'Izvēlēties',
         'base_amount' => 'Summa (:currency)',
         'description' => 'Apraksts',
         'lines' => 'Rindas',
@@ -141,7 +144,6 @@ return [
         'cannot_post' => 'Grāmatojumu nevar iegrāmatot: tam jābūt rindām un jābūt līdzsvarā.',
         'post_confirmation' => 'Iegrāmatotu grāmatojumu vairs nevar rediģēt vai dzēst.',
         'draft_notice' => 'Šis grāmatojums ir melnraksts',
-        'draft_notice_description' => 'Tas vēl nav iegrāmatots un to var rediģēt. Izmantojiet Grāmatot, lai to padarītu galīgu.',
         'posted_notice' => 'Šis grāmatojums ir iegrāmatots',
         'posted_notice_description' => 'Iegrāmatots :date, iegrāmatoja :user. To vairs nevar rediģēt vai dzēst.',
         'statuses' => [
