@@ -162,8 +162,8 @@ return [
         'value_in_use' => 'Šī vērtība tiek izmantota virsgrāmatā, un to nevar dzēst.',
     ],
     'counterparties' => [
-        'singular' => 'Darījuma partneris',
-        'plural' => 'Darījumu partneri',
+        'singular' => 'Partneris',
+        'plural' => 'Partneri',
         'name' => 'Nosaukums',
         'registration_number' => 'Reģistrācijas numurs',
         'vat_number' => 'PVN numurs',
@@ -184,7 +184,7 @@ return [
         'notes' => 'Piezīmes',
     ],
     'permissions' => [
-        'edit_counterparties' => 'Rediģēt darījumu partnerus',
+        'edit_counterparties' => 'Rediģēt partnerus',
         'edit_dimensions' => 'Rediģēt analītiku',
         'edit_chart_of_accounts' => 'Rediģēt kontu plānu',
         'edit_company_data' => 'Rediģēt uzņēmuma datus',
