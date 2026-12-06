@@ -163,7 +163,7 @@ return [
     ],
     'counterparties' => [
         'singular' => 'Darījuma partneris',
-        'plural' => 'Darījuma partneri',
+        'plural' => 'Darījumu partneri',
         'name' => 'Nosaukums',
         'registration_number' => 'Reģistrācijas numurs',
         'vat_number' => 'PVN numurs',
@@ -184,7 +184,7 @@ return [
         'notes' => 'Piezīmes',
     ],
     'permissions' => [
-        'edit_counterparties' => 'Rediģēt darījuma partnerus',
+        'edit_counterparties' => 'Rediģēt darījumu partnerus',
         'edit_dimensions' => 'Rediģēt analītiku',
         'edit_chart_of_accounts' => 'Rediģēt kontu plānu',
         'edit_company_data' => 'Rediģēt uzņēmuma datus',
