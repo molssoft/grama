@@ -132,6 +132,15 @@ return [
         'debit_account' => 'Debit account',
         'credit_account' => 'Credit account',
         'amount' => 'Amount',
+        'status' => 'Status',
+        'post' => 'Post',
+        'posted' => 'Entry posted',
+        'cannot_post' => 'The entry cannot be posted: it needs lines and must balance.',
+        'post_confirmation' => 'A posted entry is final and can no longer be edited or deleted.',
+        'statuses' => [
+            'draft' => 'Draft',
+            'posted' => 'Posted',
+        ],
     ],
     'dimensions' => [
         'singular' => 'Dimension',

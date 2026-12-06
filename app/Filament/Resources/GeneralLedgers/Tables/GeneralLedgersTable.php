@@ -17,10 +17,18 @@
 
 namespace App\Filament\Resources\GeneralLedgers\Tables;
 
+use App\Enums\GeneralLedgerStatus;
+use App\Models\GeneralLedger;
+use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
+use Filament\Notifications\Notification;
+use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use LogicException;
 
 class GeneralLedgersTable
 {
@@ -36,6 +44,10 @@ class GeneralLedgersTable
                     ->label(__('app.general_ledger.date'))
                     ->date()
                     ->sortable(),
+                TextColumn::make('status')
+                    ->label(__('app.general_ledger.status'))
+                    ->badge()
+                    ->sortable(),
                 TextColumn::make('reference')
                     ->label(__('app.general_ledger.reference'))
                     ->searchable(),
@@ -49,7 +61,35 @@ class GeneralLedgersTable
                     ->numeric(2),
             ])
             ->defaultSort('date', 'desc')
+            ->filters([
+                SelectFilter::make('status')
+                    ->label(__('app.general_ledger.status'))
+                    ->options(GeneralLedgerStatus::class),
+            ])
             ->recordActions([
+                Action::make('post')
+                    ->label(__('app.general_ledger.post'))
+                    ->icon(Heroicon::OutlinedLockClosed)
+                    ->iconButton()
+                    ->tooltip(__('app.general_ledger.post'))
+                    ->requiresConfirmation()
+                    ->modalDescription(__('app.general_ledger.post_confirmation'))
+                    ->authorize('post')
+                    ->action(function (GeneralLedger $record): void {
+                        try {
+                            $record->post(auth()->user());
+                        } catch (LogicException) {
+                            Notification::make()->title(__('app.general_ledger.cannot_post'))->danger()->send();
+
+                            return;
+                        }
+
+                        Notification::make()->title(__('app.general_ledger.posted'))->success()->send();
+                    }),
+                ViewAction::make()
+                    ->visible(fn (GeneralLedger $record): bool => $record->isPosted())
+                    ->iconButton()
+                    ->tooltip(fn (ViewAction $action): string => $action->getLabel()),
                 DeleteAction::make()
                     ->iconButton()
                     ->tooltip(fn (DeleteAction $action): string => $action->getLabel()),

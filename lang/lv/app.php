@@ -132,6 +132,15 @@ return [
         'debit_account' => 'Debeta konts',
         'credit_account' => 'Kredīta konts',
         'amount' => 'Summa',
+        'status' => 'Statuss',
+        'post' => 'Grāmatot',
+        'posted' => 'Grāmatojums iegrāmatots',
+        'cannot_post' => 'Grāmatojumu nevar iegrāmatot: tam jābūt rindām un jābūt līdzsvarā.',
+        'post_confirmation' => 'Iegrāmatotu grāmatojumu vairs nevar rediģēt vai dzēst.',
+        'statuses' => [
+            'draft' => 'Melnraksts',
+            'posted' => 'Iegrāmatots',
+        ],
     ],
     'dimensions' => [
         'singular' => 'Analītikas dimensija',

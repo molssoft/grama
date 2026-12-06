@@ -19,11 +19,15 @@ namespace App\Filament\Resources\GeneralLedgers\Pages;
 
 use App\Filament\Resources\GeneralLedgers\GeneralLedgerResource;
 use App\Models\GeneralLedger;
+use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 
 class EditGeneralLedger extends EditRecord
 {
@@ -32,6 +36,27 @@ class EditGeneralLedger extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('post')
+                ->label(__('app.general_ledger.post'))
+                ->icon(Heroicon::OutlinedLockClosed)
+                ->requiresConfirmation()
+                ->modalDescription(__('app.general_ledger.post_confirmation'))
+                ->authorize('post')
+                ->action(function (): void {
+                    $this->save(shouldRedirect: false, shouldSendSavedNotification: false);
+
+                    try {
+                        $this->getRecord()->post(auth()->user());
+                    } catch (LogicException) {
+                        Notification::make()->title(__('app.general_ledger.cannot_post'))->danger()->send();
+
+                        return;
+                    }
+
+                    Notification::make()->title(__('app.general_ledger.posted'))->success()->send();
+
+                    $this->redirect(static::getResource()::getUrl('view', ['record' => $this->getRecord()]));
+                }),
             DeleteAction::make(),
         ];
     }

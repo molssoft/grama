@@ -25,12 +25,20 @@ class GeneralLedgerPolicy
 
     public function update(User $user, GeneralLedger $generalLedger): bool
     {
-        return $user->hasPermissionInCurrentCompany(Permission::EditGeneralLedger);
+        return ! $generalLedger->isPosted()
+            && $user->hasPermissionInCurrentCompany(Permission::EditGeneralLedger);
     }
 
     public function delete(User $user, GeneralLedger $generalLedger): bool
     {
-        return $user->hasPermissionInCurrentCompany(Permission::EditGeneralLedger);
+        return ! $generalLedger->isPosted()
+            && $user->hasPermissionInCurrentCompany(Permission::EditGeneralLedger);
+    }
+
+    public function post(User $user, GeneralLedger $generalLedger): bool
+    {
+        return ! $generalLedger->isPosted()
+            && $user->hasPermissionInCurrentCompany(Permission::EditGeneralLedger);
     }
 
     public function deleteAny(User $user): bool

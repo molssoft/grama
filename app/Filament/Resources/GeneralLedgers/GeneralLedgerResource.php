@@ -20,6 +20,7 @@ namespace App\Filament\Resources\GeneralLedgers;
 use App\Filament\Resources\GeneralLedgers\Pages\CreateGeneralLedger;
 use App\Filament\Resources\GeneralLedgers\Pages\EditGeneralLedger;
 use App\Filament\Resources\GeneralLedgers\Pages\ListGeneralLedgers;
+use App\Filament\Resources\GeneralLedgers\Pages\ViewGeneralLedger;
 use App\Filament\Resources\GeneralLedgers\Schemas\GeneralLedgerForm;
 use App\Filament\Resources\GeneralLedgers\Tables\GeneralLedgersTable;
 use App\Models\GeneralLedger;
@@ -69,6 +70,7 @@ class GeneralLedgerResource extends Resource
         return [
             'index' => ListGeneralLedgers::route('/'),
             'create' => CreateGeneralLedger::route('/create'),
+            'view' => ViewGeneralLedger::route('/{record}'),
             'edit' => EditGeneralLedger::route('/{record}/edit'),
         ];
     }

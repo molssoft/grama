@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Models\Company;
 use App\Models\GeneralLedger;
+use App\Models\GeneralLedgerLine;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -26,5 +27,20 @@ class GeneralLedgerFactory extends Factory
             'reference' => null,
             'description' => fake()->sentence(),
         ];
+    }
+
+    /**
+     * A posted entry with one balanced debit and credit line, unless it already has lines.
+     */
+    public function posted(): static
+    {
+        return $this->afterCreating(function (GeneralLedger $entry): void {
+            if (! $entry->lines()->exists()) {
+                GeneralLedgerLine::factory()->for($entry)->create(['debit' => '10.00']);
+                GeneralLedgerLine::factory()->for($entry)->credit('10.00')->create();
+            }
+
+            $entry->post();
+        });
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\GeneralLedgerStatus;
 use Database\Factories\GeneralLedgerLineFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -9,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use InvalidArgumentException;
+use LogicException;
 
 #[Fillable(['general_ledger_id', 'account_id', 'group_id', 'description', 'debit', 'credit', 'currency_id', 'currency_amount', 'exchange_rate'])]
 class GeneralLedgerLine extends Model
@@ -19,12 +21,22 @@ class GeneralLedgerLine extends Model
     protected static function booted(): void
     {
         static::saving(function (GeneralLedgerLine $line): void {
+            if ($line->generalLedger()->where('status', GeneralLedgerStatus::Posted)->exists()) {
+                throw new LogicException('The lines of a posted journal entry cannot be changed.');
+            }
+
             if (bccomp((string) $line->debit, '0', 2) < 0 || bccomp((string) $line->credit, '0', 2) < 0) {
                 throw new InvalidArgumentException('Debit and credit cannot be negative.');
             }
 
             if (bccomp((string) $line->debit, '0', 2) > 0 && bccomp((string) $line->credit, '0', 2) > 0) {
                 throw new InvalidArgumentException('A line cannot have both a debit and a credit amount.');
+            }
+        });
+
+        static::deleting(function (GeneralLedgerLine $line): void {
+            if ($line->generalLedger()->where('status', GeneralLedgerStatus::Posted)->exists()) {
+                throw new LogicException('The lines of a posted journal entry cannot be changed.');
             }
         });
     }

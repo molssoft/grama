@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\GeneralLedgerStatus;
 use Database\Factories\GeneralLedgerFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -11,12 +12,41 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use LogicException;
 
 #[Fillable(['company_id', 'created_by', 'number', 'date', 'reference', 'description'])]
 class GeneralLedger extends Model
 {
     /** @use HasFactory<GeneralLedgerFactory> */
     use HasFactory;
+
+    protected static function booted(): void
+    {
+        static::creating(function (GeneralLedger $entry): void {
+            if ($entry->status !== GeneralLedgerStatus::Draft) {
+                throw new LogicException('A new journal entry must be a draft.');
+            }
+        });
+
+        static::updating(function (GeneralLedger $entry): void {
+            if ($entry->getOriginal('status') === GeneralLedgerStatus::Posted) {
+                throw new LogicException('A posted journal entry cannot be changed.');
+            }
+        });
+
+        static::deleting(function (GeneralLedger $entry): void {
+            if ($entry->isPosted()) {
+                throw new LogicException('A posted journal entry cannot be deleted.');
+            }
+        });
+    }
+
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'status' => 'draft',
+    ];
 
     /**
      * @return array<string, string>
@@ -25,7 +55,46 @@ class GeneralLedger extends Model
     {
         return [
             'date' => 'date:Y-m-d',
+            'status' => GeneralLedgerStatus::class,
+            'posted_at' => 'datetime',
         ];
+    }
+
+    public function isPosted(): bool
+    {
+        return $this->status === GeneralLedgerStatus::Posted;
+    }
+
+    /**
+     * Makes the entry final. It needs at least one line and every group of lines must balance.
+     *
+     * @throws LogicException when the entry is already posted, has no lines or does not balance
+     */
+    public function post(?User $user = null): void
+    {
+        DB::transaction(function () use ($user): void {
+            $entry = static::query()->lockForUpdate()->findOrFail($this->getKey());
+
+            if ($entry->isPosted()) {
+                throw new LogicException('The journal entry is already posted.');
+            }
+
+            if (! $entry->lines()->reorder()->exists()) {
+                throw new LogicException('A journal entry without lines cannot be posted.');
+            }
+
+            if (! $entry->isBalanced()) {
+                throw new LogicException('An unbalanced journal entry cannot be posted.');
+            }
+
+            $entry->forceFill([
+                'status' => GeneralLedgerStatus::Posted,
+                'posted_at' => now(),
+                'posted_by' => $user?->getKey(),
+            ])->save();
+
+            $this->setRawAttributes($entry->getAttributes(), true);
+        });
     }
 
     /**
@@ -73,6 +142,10 @@ class GeneralLedger extends Model
      */
     public function replacePairRows(array $rows): void
     {
+        if ($this->isPosted()) {
+            throw new LogicException('The lines of a posted journal entry cannot be changed.');
+        }
+
         DB::transaction(function () use ($rows): void {
             $this->lines()->delete();
 
@@ -123,6 +196,14 @@ class GeneralLedger extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function poster(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'posted_by');
     }
 
     /**

@@ -20,11 +20,13 @@ namespace Tests\Feature\Admin;
 use App\Filament\Resources\GeneralLedgers\Pages\CreateGeneralLedger;
 use App\Filament\Resources\GeneralLedgers\Pages\EditGeneralLedger;
 use App\Filament\Resources\GeneralLedgers\Pages\ListGeneralLedgers;
+use App\Filament\Resources\GeneralLedgers\Pages\ViewGeneralLedger;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\GeneralLedger;
 use App\Models\Role;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
@@ -111,6 +113,73 @@ class GeneralLedgerResourceTest extends TestCase
         $this->assertCount(2, $entry->lines);
         $this->assertSame('25.00', $entry->lines->first()->debit);
         $this->assertSame($revenue->id, $entry->lines->first()->account_id);
+    }
+
+    public function test_balanced_draft_is_posted_from_the_edit_page(): void
+    {
+        $company = $this->signIn();
+        $cash = Account::factory()->create(['company_id' => $company->id]);
+        $revenue = Account::factory()->create(['company_id' => $company->id]);
+        $entry = GeneralLedger::factory()->create(['company_id' => $company->id]);
+        $entry->replacePairRows([['debit_account_id' => $cash->id, 'credit_account_id' => $revenue->id, 'amount' => '10.00']]);
+
+        Livewire::test(EditGeneralLedger::class, ['record' => $entry->getKey()])
+            ->callAction('post')
+            ->assertRedirect();
+
+        $entry->refresh();
+        $this->assertTrue($entry->isPosted());
+        $this->assertSame(auth()->id(), $entry->posted_by);
+    }
+
+    public function test_posted_entry_can_be_viewed_but_not_edited_or_deleted(): void
+    {
+        $company = $this->signIn();
+        $entry = GeneralLedger::factory()->posted()->create(['company_id' => $company->id]);
+
+        $this->get("/{$company->slug}/general-ledgers/{$entry->getKey()}/edit")->assertForbidden();
+
+        Livewire::test(ViewGeneralLedger::class, ['record' => $entry->getKey()])->assertOk();
+
+        Livewire::test(ListGeneralLedgers::class)
+            ->assertTableActionHidden('delete', $entry)
+            ->assertTableActionHidden('edit', $entry)
+            ->assertTableActionHidden('post', $entry)
+            ->assertTableActionVisible('view', $entry);
+    }
+
+    public function test_draft_is_posted_from_the_list(): void
+    {
+        $company = $this->signIn();
+        $entry = GeneralLedger::factory()->create(['company_id' => $company->id]);
+        $cash = Account::factory()->create(['company_id' => $company->id]);
+        $revenue = Account::factory()->create(['company_id' => $company->id]);
+        $entry->replacePairRows([['debit_account_id' => $cash->id, 'credit_account_id' => $revenue->id, 'amount' => '5.00']]);
+
+        Livewire::test(ListGeneralLedgers::class)
+            ->callAction(TestAction::make('post')->table($entry));
+
+        $this->assertTrue($entry->refresh()->isPosted());
+    }
+
+    public function test_entry_without_lines_is_not_posted_from_the_list(): void
+    {
+        $company = $this->signIn();
+        $entry = GeneralLedger::factory()->create(['company_id' => $company->id]);
+
+        Livewire::test(ListGeneralLedgers::class)
+            ->callAction(TestAction::make('post')->table($entry))
+            ->assertNotified(__('app.general_ledger.cannot_post'));
+
+        $this->assertFalse($entry->refresh()->isPosted());
+    }
+
+    public function test_user_without_permission_cannot_post(): void
+    {
+        $company = $this->signIn([]);
+        $entry = GeneralLedger::factory()->create(['company_id' => $company->id]);
+
+        Livewire::test(ListGeneralLedgers::class)->assertTableActionHidden('post', $entry);
     }
 
     public function test_user_without_permission_cannot_create_entries(): void
