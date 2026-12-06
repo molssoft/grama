@@ -24,6 +24,8 @@ class GeneralLedgerFactory extends Factory
             'created_by' => null,
             'number' => fake()->unique()->numerify('JE-######'),
             'date' => fake()->date(),
+            'currency_id' => null,
+            'exchange_rate' => null,
             'reference' => null,
             'description' => fake()->sentence(),
         ];

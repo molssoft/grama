@@ -21,6 +21,7 @@ use App\Filament\Resources\GeneralLedgers\GeneralLedgerResource;
 use App\Models\GeneralLedger;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
+use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Icons\Heroicon;
@@ -68,6 +69,7 @@ class EditGeneralLedger extends EditRecord
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $data['rows'] = $this->getRecord()->pairRows();
+        $data['currency_id'] ??= Filament::getTenant()?->base_currency_id;
 
         return $data;
     }

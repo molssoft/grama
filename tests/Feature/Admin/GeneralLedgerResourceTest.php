@@ -24,6 +24,8 @@ use App\Filament\Resources\GeneralLedgers\Pages\ListGeneralLedgers;
 use App\Filament\Resources\GeneralLedgers\Pages\ViewGeneralLedger;
 use App\Models\Account;
 use App\Models\Company;
+use App\Models\Currency;
+use App\Models\CurrencyRate;
 use App\Models\GeneralLedger;
 use App\Models\Role;
 use App\Models\User;
@@ -74,6 +76,58 @@ class GeneralLedgerResourceTest extends TestCase
         $this->assertCount(2, $entry->lines);
         $this->assertSame([1], $entry->lines->pluck('group_id')->unique()->all());
         $this->assertTrue($entry->isBalanced());
+    }
+
+    public function test_foreign_currency_entry_is_converted_to_the_base_currency_and_keeps_the_original_amount(): void
+    {
+        $company = $this->signIn();
+        $eur = Currency::factory()->create(['code' => 'EUR']);
+        $usd = Currency::factory()->create(['code' => 'USD']);
+        $company->update(['base_currency_id' => $eur->id]);
+        Filament::setTenant($company->refresh());
+        CurrencyRate::factory()->create(['currency_id' => $usd->id, 'company_id' => null, 'date' => '2026-11-26', 'rate' => '1.25']);
+        $cash = Account::factory()->create(['company_id' => $company->id]);
+        $revenue = Account::factory()->create(['company_id' => $company->id]);
+
+        Livewire::test(CreateGeneralLedger::class)
+            ->fillForm(['number' => 'JE-1', 'date' => '2026-11-26', 'currency_id' => $usd->id])
+            ->assertFormSet(['exchange_rate' => '0.80000000'])
+            ->assertSee('Amount (EUR)')
+            ->fillForm(['rows' => [
+                ['debit_account_id' => $cash->id, 'credit_account_id' => $revenue->id, 'amount' => 100],
+            ]])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $entry = GeneralLedger::where('number', 'JE-1')->firstOrFail();
+        $debit = $entry->lines->first();
+        $this->assertSame('80.00', $debit->debit);
+        $this->assertSame('100.00', $debit->currency_amount);
+        $this->assertSame($usd->id, $debit->currency_id);
+        $this->assertTrue($entry->isBalanced());
+        $this->assertEquals(100, $entry->pairRows()[0]['amount']);
+    }
+
+    public function test_exchange_rate_is_required_for_a_foreign_currency_entry_but_not_for_the_base_currency(): void
+    {
+        $company = $this->signIn();
+        $eur = Currency::factory()->create(['code' => 'EUR']);
+        $usd = Currency::factory()->create(['code' => 'USD']);
+        $company->update(['base_currency_id' => $eur->id]);
+        Filament::setTenant($company->refresh());
+        $cash = Account::factory()->create(['company_id' => $company->id]);
+        $revenue = Account::factory()->create(['company_id' => $company->id]);
+        $rows = [['debit_account_id' => $cash->id, 'credit_account_id' => $revenue->id, 'amount' => 10]];
+
+        Livewire::test(CreateGeneralLedger::class)
+            ->fillForm(['number' => 'JE-1', 'date' => '2026-11-26', 'currency_id' => $usd->id, 'exchange_rate' => null, 'rows' => $rows])
+            ->call('create')
+            ->assertHasFormErrors(['exchange_rate' => 'required']);
+
+        Livewire::test(CreateGeneralLedger::class)
+            ->fillForm(['number' => 'JE-2', 'date' => '2026-11-26', 'currency_id' => $eur->id, 'rows' => $rows])
+            ->call('create')
+            ->assertHasNoFormErrors();
     }
 
     public function test_account_select_shows_the_code_with_the_name_as_tooltip_and_searches_both(): void

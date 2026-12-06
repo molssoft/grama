@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use LogicException;
 
-#[Fillable(['company_id', 'created_by', 'number', 'date', 'reference', 'description'])]
+#[Fillable(['company_id', 'created_by', 'number', 'date', 'currency_id', 'exchange_rate', 'reference', 'description'])]
 class GeneralLedger extends Model
 {
     /** @use HasFactory<GeneralLedgerFactory> */
@@ -57,7 +57,25 @@ class GeneralLedger extends Model
             'date' => 'date:Y-m-d',
             'status' => GeneralLedgerStatus::class,
             'posted_at' => 'datetime',
+            'exchange_rate' => 'decimal:8',
         ];
+    }
+
+    /**
+     * Whether the entry is entered in a currency other than the company's base currency.
+     */
+    public function isInForeignCurrency(): bool
+    {
+        return $this->currency_id !== null
+            && (int) $this->currency_id !== (int) $this->company?->base_currency_id;
+    }
+
+    /**
+     * Converts an amount in the entry's currency to the base currency, rounded half up to 2 decimals.
+     */
+    public static function convertToBase(int|float|string $amount, int|float|string $exchangeRate): string
+    {
+        return bcadd(bcmul((string) $amount, (string) $exchangeRate, 8), '0.005', 2);
     }
 
     public function isPosted(): bool
@@ -127,7 +145,7 @@ class GeneralLedger extends Model
                 'debit_account_id' => $debit?->account_id,
                 'credit_account_id' => $credit?->account_id,
                 'description' => $debit?->description,
-                'amount' => $debit?->debit,
+                'amount' => $debit?->currency_amount ?? $debit?->debit,
                 'dimensions' => $debit?->dimensionValues->pluck('id', 'pivot.dimension_id')->all() ?? [],
             ];
         })->values()->all();
@@ -135,6 +153,9 @@ class GeneralLedger extends Model
 
     /**
      * Replaces all lines with one debit and one credit line per row, the two sharing a group id.
+     *
+     * Amounts are in the entry's currency. For a foreign currency entry the debit and credit are converted
+     * to the base currency with the entry's rate, and the original amount, currency and rate are kept on the lines.
      *
      * Both lines of a row get the row's dimension values, given as dimension id => value id (empty ones are skipped).
      *
@@ -146,15 +167,31 @@ class GeneralLedger extends Model
             throw new LogicException('The lines of a posted journal entry cannot be changed.');
         }
 
-        DB::transaction(function () use ($rows): void {
+        $foreign = $this->isInForeignCurrency();
+
+        if ($foreign && bccomp((string) $this->exchange_rate, '0', 8) <= 0) {
+            throw new InvalidArgumentException('A foreign currency entry needs an exchange rate.');
+        }
+
+        DB::transaction(function () use ($rows, $foreign): void {
             $this->lines()->delete();
 
             foreach (array_values($rows) as $index => $row) {
                 $shared = ['group_id' => $index + 1, 'description' => $row['description'] ?? null];
+                $baseAmount = $row['amount'];
+
+                if ($foreign) {
+                    $baseAmount = static::convertToBase($row['amount'], $this->exchange_rate);
+                    $shared += [
+                        'currency_id' => $this->currency_id,
+                        'currency_amount' => $row['amount'],
+                        'exchange_rate' => $this->exchange_rate,
+                    ];
+                }
 
                 $lines = [
-                    $this->lines()->create($shared + ['account_id' => $row['debit_account_id'], 'debit' => $row['amount'], 'credit' => 0]),
-                    $this->lines()->create($shared + ['account_id' => $row['credit_account_id'], 'debit' => 0, 'credit' => $row['amount']]),
+                    $this->lines()->create($shared + ['account_id' => $row['debit_account_id'], 'debit' => $baseAmount, 'credit' => 0]),
+                    $this->lines()->create($shared + ['account_id' => $row['credit_account_id'], 'debit' => 0, 'credit' => $baseAmount]),
                 ];
 
                 $valueIds = array_filter($row['dimensions'] ?? []);
@@ -188,6 +225,14 @@ class GeneralLedger extends Model
     public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class);
+    }
+
+    /**
+     * @return BelongsTo<Currency, $this>
+     */
+    public function currency(): BelongsTo
+    {
+        return $this->belongsTo(Currency::class);
     }
 
     /**

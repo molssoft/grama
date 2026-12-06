@@ -18,9 +18,12 @@
 namespace App\Filament\Resources\GeneralLedgers\Schemas;
 
 use App\Models\Account;
+use App\Models\Currency;
+use App\Models\CurrencyRate;
 use App\Models\Dimension;
 use App\Models\DimensionValue;
 use App\Models\GeneralLedger;
+use Carbon\Carbon;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Repeater;
@@ -28,6 +31,10 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Callout;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\Rules\Unique;
@@ -57,24 +64,53 @@ class GeneralLedgerForm
                     ->success()
                     ->visible(fn (?GeneralLedger $record): bool => (bool) $record?->isPosted())
                     ->columnSpanFull(),
-                TextInput::make('number')
-                    ->label(__('app.general_ledger.number'))
-                    ->required()
-                    ->maxLength(32)
-                    ->default(fn (): string => (string) (GeneralLedger::query()->whereBelongsTo(Filament::getTenant())->count() + 1))
-                    ->unique(
-                        GeneralLedger::class,
-                        'number',
-                        ignoreRecord: true,
-                        modifyRuleUsing: fn (Unique $rule): Unique => $rule->where('company_id', Filament::getTenant()?->getKey()),
-                    ),
-                DatePicker::make('date')
-                    ->label(__('app.general_ledger.date'))
-                    ->required()
-                    ->default(now()),
-                TextInput::make('reference')
-                    ->label(__('app.general_ledger.reference'))
-                    ->maxLength(255),
+                Grid::make(['default' => 2, 'md' => 12])
+                    ->columnSpanFull()
+                    ->schema([
+                        TextInput::make('number')
+                            ->label(__('app.general_ledger.number'))
+                            ->required()
+                            ->maxLength(32)
+                            ->columnSpan(['default' => 1, 'md' => 2])
+                            ->default(fn (): string => (string) (GeneralLedger::query()->whereBelongsTo(Filament::getTenant())->count() + 1))
+                            ->unique(
+                                GeneralLedger::class,
+                                'number',
+                                ignoreRecord: true,
+                                modifyRuleUsing: fn (Unique $rule): Unique => $rule->where('company_id', Filament::getTenant()?->getKey()),
+                            ),
+                        DatePicker::make('date')
+                            ->label(__('app.general_ledger.date'))
+                            ->required()
+                            ->columnSpan(['default' => 1, 'md' => 3])
+                            ->live()
+                            ->afterStateUpdated(fn (Get $get, Set $set) => self::fillExchangeRate($get, $set))
+                            ->default(now()),
+                        Select::make('currency_id')
+                            ->label(__('app.general_ledger.currency'))
+                            ->options(fn (): array => Currency::query()
+                                ->where('is_active', true)
+                                ->orderBy('code')
+                                ->pluck('code', 'id')
+                                ->all())
+                            ->searchable()
+                            ->columnSpan(['default' => 1, 'md' => 2])
+                            ->live()
+                            ->afterStateUpdated(fn (Get $get, Set $set) => self::fillExchangeRate($get, $set))
+                            ->default(fn (): ?int => Filament::getTenant()?->base_currency_id),
+                        TextInput::make('exchange_rate')
+                            ->label(__('app.general_ledger.exchange_rate'))
+                            ->numeric()
+                            ->minValue(0.00000001)
+                            ->required()
+                            ->live(onBlur: true)
+                            ->visible(fn (Get $get): bool => self::isForeignCurrency($get('currency_id')))
+                            ->columnSpan(['default' => 1, 'md' => 2]),
+                        TextInput::make('reference')
+                            ->label(__('app.general_ledger.reference'))
+                            ->maxLength(255)
+                            ->columnSpan(['default' => 1, 'md' => 3]),
+                    ]),
                 Textarea::make('description')
                     ->label(__('app.general_ledger.description'))
                     ->columnSpanFull(),
@@ -83,11 +119,14 @@ class GeneralLedgerForm
                     ->columnSpanFull()
                     ->minItems(1)
                     ->defaultItems(1)
-                    ->table([
+                    ->table(fn (Get $get): array => [
                         Repeater\TableColumn::make(__('app.general_ledger.debit_account'))->width('9rem'),
                         Repeater\TableColumn::make(__('app.general_ledger.credit_account'))->width('9rem'),
                         Repeater\TableColumn::make(__('app.general_ledger.line_description')),
                         Repeater\TableColumn::make(__('app.general_ledger.amount'))->width('8rem'),
+                        ...(self::isForeignCurrency($get('currency_id'))
+                            ? [Repeater\TableColumn::make(__('app.general_ledger.base_amount', ['currency' => Filament::getTenant()?->baseCurrency?->code]))->width('8rem')]
+                            : []),
                         ...$dimensions->map(fn (Dimension $dimension): Repeater\TableColumn => Repeater\TableColumn::make($dimension->name))->all(),
                     ])
                     ->schema([
@@ -101,7 +140,17 @@ class GeneralLedgerForm
                             ->label(__('app.general_ledger.amount'))
                             ->numeric()
                             ->minValue(0.01)
+                            ->live(onBlur: true)
                             ->required(),
+                        Text::make(function (Get $get): string {
+                            $amount = $get('amount');
+                            $rate = $get('../../exchange_rate');
+
+                            return is_numeric($amount) && is_numeric($rate)
+                                ? number_format((float) GeneralLedger::convertToBase($amount, $rate), 2, '.', ' ')
+                                : '—';
+                        })
+                            ->visible(fn (Get $get): bool => self::isForeignCurrency($get('../../currency_id'))),
                         ...$dimensions->map(fn (Dimension $dimension): Select => Select::make('dimensions.'.$dimension->getKey())
                             ->label($dimension->name)
                             ->options($dimension->values->mapWithKeys(fn (DimensionValue $value): array => [$value->getKey() => $value->display_name])->all())
@@ -142,5 +191,27 @@ class GeneralLedgerForm
                 ->all())
             ->searchable()
             ->required();
+    }
+
+    private static function isForeignCurrency(mixed $currencyId): bool
+    {
+        return filled($currencyId) && (int) $currencyId !== (int) Filament::getTenant()?->base_currency_id;
+    }
+
+    /**
+     * Suggests the rate of the entry's currency to the base currency on the entry's date; it stays editable.
+     */
+    private static function fillExchangeRate(Get $get, Set $set): void
+    {
+        $tenant = Filament::getTenant();
+        $currency = filled($get('currency_id')) ? Currency::find($get('currency_id')) : null;
+
+        if (! self::isForeignCurrency($get('currency_id')) || $currency === null || blank($get('date'))) {
+            $set('exchange_rate', null);
+
+            return;
+        }
+
+        $set('exchange_rate', CurrencyRate::rateBetween($currency, $tenant->baseCurrency, Carbon::parse($get('date')), $tenant));
     }
 }
