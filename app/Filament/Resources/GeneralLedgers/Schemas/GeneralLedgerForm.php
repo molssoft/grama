@@ -27,7 +27,9 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\Rules\Unique;
 
 class GeneralLedgerForm
@@ -42,6 +44,19 @@ class GeneralLedgerForm
 
         return $schema
             ->components([
+                Callout::make(__('app.general_ledger.draft_notice'))
+                    ->description(__('app.general_ledger.draft_notice_description'))
+                    ->warning()
+                    ->visible(fn (?GeneralLedger $record): bool => ! $record?->isPosted())
+                    ->columnSpanFull(),
+                Callout::make(__('app.general_ledger.posted_notice'))
+                    ->description(fn (?GeneralLedger $record): ?string => $record?->posted_at === null ? null : __('app.general_ledger.posted_notice_description', [
+                        'date' => $record->posted_at->format('Y-m-d H:i'),
+                        'user' => $record->poster?->name ?? '—',
+                    ]))
+                    ->success()
+                    ->visible(fn (?GeneralLedger $record): bool => (bool) $record?->isPosted())
+                    ->columnSpanFull(),
                 TextInput::make('number')
                     ->label(__('app.general_ledger.number'))
                     ->required()
@@ -69,10 +84,10 @@ class GeneralLedgerForm
                     ->minItems(1)
                     ->defaultItems(1)
                     ->table([
-                        Repeater\TableColumn::make(__('app.general_ledger.debit_account')),
-                        Repeater\TableColumn::make(__('app.general_ledger.credit_account')),
+                        Repeater\TableColumn::make(__('app.general_ledger.debit_account'))->width('9rem'),
+                        Repeater\TableColumn::make(__('app.general_ledger.credit_account'))->width('9rem'),
                         Repeater\TableColumn::make(__('app.general_ledger.line_description')),
-                        Repeater\TableColumn::make(__('app.general_ledger.amount')),
+                        Repeater\TableColumn::make(__('app.general_ledger.amount'))->width('8rem'),
                         ...$dimensions->map(fn (Dimension $dimension): Repeater\TableColumn => Repeater\TableColumn::make($dimension->name))->all(),
                     ])
                     ->schema([
@@ -97,18 +112,33 @@ class GeneralLedgerForm
 
     /**
      * Select of the company's active accounts that can be posted to.
+     *
+     * Only the account code is shown; the name appears as a tooltip to save room in the lines table.
      */
     private static function accountSelect(string $name, string $label): Select
     {
+        $postableAccounts = fn (): Builder => Account::query()
+            ->whereBelongsTo(Filament::getTenant())
+            ->where('is_postable', true)
+            ->where('is_active', true)
+            ->orderBy('code');
+
+        $codeWithNameTooltip = fn (Account $account): string => '<span title="'.e($account->name).'">'.e($account->code).'</span>';
+
         return Select::make($name)
             ->label($label)
-            ->options(fn (): array => Account::query()
-                ->whereBelongsTo(Filament::getTenant())
-                ->where('is_postable', true)
-                ->where('is_active', true)
-                ->orderBy('code')
+            ->allowHtml()
+            ->options(fn (): array => $postableAccounts()
                 ->get()
-                ->mapWithKeys(fn (Account $account): array => [$account->getKey() => $account->display_name])
+                ->mapWithKeys(fn (Account $account): array => [$account->getKey() => $codeWithNameTooltip($account)])
+                ->all())
+            ->getSearchResultsUsing(fn (string $search): array => $postableAccounts()
+                ->where(fn (Builder $query): Builder => $query
+                    ->whereLike('code', $search.'%')
+                    ->orWhereLike('name', '%'.$search.'%'))
+                ->limit(50)
+                ->get()
+                ->mapWithKeys(fn (Account $account): array => [$account->getKey() => $codeWithNameTooltip($account)])
                 ->all())
             ->searchable()
             ->required();

@@ -137,6 +137,10 @@ return [
         'posted' => 'Grāmatojums iegrāmatots',
         'cannot_post' => 'Grāmatojumu nevar iegrāmatot: tam jābūt rindām un jābūt līdzsvarā.',
         'post_confirmation' => 'Iegrāmatotu grāmatojumu vairs nevar rediģēt vai dzēst.',
+        'draft_notice' => 'Šis grāmatojums ir melnraksts',
+        'draft_notice_description' => 'Tas vēl nav iegrāmatots un to var rediģēt. Izmantojiet Grāmatot, lai to padarītu galīgu.',
+        'posted_notice' => 'Šis grāmatojums ir iegrāmatots',
+        'posted_notice_description' => 'Iegrāmatots :date, iegrāmatoja :user. To vairs nevar rediģēt vai dzēst.',
         'statuses' => [
             'draft' => 'Melnraksts',
             'posted' => 'Iegrāmatots',

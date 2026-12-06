@@ -17,6 +17,7 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Enums\GeneralLedgerStatus;
 use App\Filament\Resources\GeneralLedgers\Pages\CreateGeneralLedger;
 use App\Filament\Resources\GeneralLedgers\Pages\EditGeneralLedger;
 use App\Filament\Resources\GeneralLedgers\Pages\ListGeneralLedgers;
@@ -44,6 +45,9 @@ class GeneralLedgerResourceTest extends TestCase
 
         Livewire::test(ListGeneralLedgers::class)
             ->assertCanSeeTableRecords([$own])
+            ->assertTableColumnExists('status')
+            ->assertTableColumnStateSet('status', GeneralLedgerStatus::Draft, $own)
+            ->assertTableActionVisible('post', $own)
             ->assertCanNotSeeTableRecords([$other]);
     }
 
@@ -70,6 +74,23 @@ class GeneralLedgerResourceTest extends TestCase
         $this->assertCount(2, $entry->lines);
         $this->assertSame([1], $entry->lines->pluck('group_id')->unique()->all());
         $this->assertTrue($entry->isBalanced());
+    }
+
+    public function test_account_select_shows_the_code_with_the_name_as_tooltip_and_searches_both(): void
+    {
+        $company = $this->signIn();
+        $cash = Account::factory()->create(['company_id' => $company->id, 'code' => '99910', 'name' => 'Zebra fund <b>']);
+        Account::factory()->create(['company_id' => $company->id, 'code' => '99920', 'name' => 'Other thing']);
+
+        $component = Livewire::test(CreateGeneralLedger::class);
+        $field = collect($component->instance()->getSchema('form')->getFlatComponents(withHidden: true))
+            ->first(fn ($component, string $key): bool => str_ends_with($key, '.debit_account_id'));
+
+        $this->assertSame(
+            [$cash->id => '<span title="Zebra fund &lt;b&gt;">99910</span>'],
+            $field->getSearchResults('zebra'),
+        );
+        $this->assertSame([$cash->id], array_keys($field->getSearchResults('9991')));
     }
 
     public function test_debit_and_credit_account_must_differ(): void
@@ -146,6 +167,26 @@ class GeneralLedgerResourceTest extends TestCase
             ->assertTableActionHidden('edit', $entry)
             ->assertTableActionHidden('post', $entry)
             ->assertTableActionVisible('view', $entry);
+    }
+
+    public function test_edit_page_tells_the_user_the_entry_is_a_draft(): void
+    {
+        $company = $this->signIn();
+        $entry = GeneralLedger::factory()->create(['company_id' => $company->id]);
+
+        Livewire::test(EditGeneralLedger::class, ['record' => $entry->getKey()])
+            ->assertSee(__('app.general_ledger.draft_notice'))
+            ->assertDontSee(__('app.general_ledger.posted_notice'));
+    }
+
+    public function test_view_page_tells_the_user_the_entry_is_posted(): void
+    {
+        $company = $this->signIn();
+        $entry = GeneralLedger::factory()->posted()->create(['company_id' => $company->id]);
+
+        Livewire::test(ViewGeneralLedger::class, ['record' => $entry->getKey()])
+            ->assertSee(__('app.general_ledger.posted_notice'))
+            ->assertDontSee(__('app.general_ledger.draft_notice'));
     }
 
     public function test_draft_is_posted_from_the_list(): void
